@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Трекер сна — анализ и история</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Шрифт Inter для чистой и современной типографики -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        night: {
+                            950: '#070a13',
+                            900: '#0b1120',
+                            800: '#131c31',
+                            700: '#1e2942',
+                            600: '#2d3c5c',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #070a13;
+            background-image: 
+                radial-gradient(at 15% 15%, rgba(56, 76, 138, 0.22) 0px, transparent 50%),
+                radial-gradient(at 85% 85%, rgba(99, 64, 152, 0.16) 0px, transparent 50%);
+            background-attachment: fixed;
+            color: #e2e8f0;
+        }
+        /* Стилизация нативных иконок календаря/часов в тёмной теме */
+        input[type="time"]::-webkit-calendar-picker-indicator,
+        input[type="date"]::-webkit-calendar-picker-indicator {
+            filter: invert(0.85) hue-rotate(180deg);
+            cursor: pointer;
+            opacity: 0.7;
+            transition: opacity 0.2s;
+        }
+        input[type="time"]::-webkit-calendar-picker-indicator:hover,
+        input[type="date"]::-webkit-calendar-picker-indicator:hover {
+            opacity: 1;
+        }
+        /* Плавная полоса прокрутки */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0b1120;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #1e2942;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #2d3c5c;
+        }
+        @keyframes fadeInSlide {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in {
+            animation: fadeInSlide 0.35s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-indigo-500/30 selection:text-indigo-200 pb-12">
+
+    <!-- Контейнер уведомлений (вместо alert) -->
+    <div id="toast-container" class="fixed top-4 right-4 left-4 sm:left-auto sm:w-80 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Модальное окно подтверждения очистки истории (вместо confirm) -->
+    <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+        <div class="bg-night-800 border border-night-600/70 rounded-2xl p-6 max-w-sm w-full shadow-2xl animate-fade-in">
+            <h3 class="text-lg font-semibold text-white mb-2">Очистить всю историю?</h3>
+            <p class="text-sm text-slate-400 mb-6">Все сохранённые записи о сне будут удалены из памяти браузера. Это действие нельзя отменить.</p>
+            <div class="flex justify-end gap-3">
+                <button id="cancel-clear-btn" class="px-4 py-2.5 rounded-xl text-sm font-medium text-slate-300 bg-night-700 hover:bg-night-600 transition cursor-pointer">
+                    Отмена
+                </button>
+                <button id="confirm-clear-btn" class="px-4 py-2.5 rounded-xl text-sm font-medium text-white bg-rose-600 hover:bg-rose-500 transition shadow-lg shadow-rose-600/20 cursor-pointer">
+                    Удалить всё
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 pt-8 sm:pt-12">
+        <!-- Шапка -->
+        <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+            <div class="flex items-center gap-3.5">
+                <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500/30 to-purple-500/20 border border-indigo-400/30 flex items-center justify-center shadow-lg shadow-indigo-950/50">
+                    <!-- Иконка луны и звёзд -->
+                    <svg class="w-6 h-6 text-indigo-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z" />
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-2xl sm:text-3xl font-bold text-white tracking-tight">Трекер сна</h1>
+                    <p class="text-sm text-slate-400">Спокойный анализ вашего отдыха • Норма 7–9 часов</p>
+                </div>
+            </div>
+            <div id="live-clock" class="self-start sm:self-auto px-3.5 py-2 rounded-xl bg-night-800/80 border border-night-700/80 text-xs sm:text-sm font-medium text-indigo-200 tabular-nums">
+                --:--
+            </div>
+        </header>
+
+        <!-- Блок быстрого действия -->
+        <section class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
+            <button id="btn-sleep-now" type="button" class="group flex items-center justify-center gap-3 p-4 rounded-2xl bg-night-800/90 hover:bg-indigo-950/70 border border-night-700 hover:border-indigo-500/50 transition-all duration-200 shadow-lg cursor-pointer active:scale-[0.99]">
+                <span class="w-9 h-9 rounded-xl bg-indigo-500/15 text-indigo-300 flex items-center justify-center group-hover:scale-105 transition">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+                    </svg>
+                </span>
+                <div class="text-left">
+                    <div class="text-sm font-semibold text-white">Я ложусь спать сейчас</div>
+                    <div class="text-xs text-slate-400">Зафиксировать текущее время</div>
+                </div>
+            </button>
+
+            <button id="btn-wake-now" type="button" class="group flex items-center justify-center gap-3 p-4 rounded-2xl bg-night-800/90 hover:bg-emerald-950/50 border border-night-700 hover:border-emerald-500/50 transition-all duration-200 shadow-lg cursor-pointer active:scale-[0.99]">
+                <span class="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center group-hover:scale-105 transition">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+                    </svg>
+                </span>
+                <div class="text-left">
+                    <div class="text-sm font-semibold text-white">Я проснулся сейчас</div>
+                    <div class="text-xs text-slate-400">Подставить и рассчитать сон</div>
+                </div>
+            </button>
+        </section>
+
+        <!-- Основная карточка ввода и результата -->
+        <main class="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-8">
+            <!-- Форма ввода -->
+            <section class="lg:col-span-5 bg-night-800/80 backdrop-blur-md border border-night-700/80 rounded-3xl p-5 sm:p-6 shadow-xl">
+                <h2 class="text-base font-semibold text-white mb-4 flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-indigo-400"></span>
+                    Параметры сна
+                </h2>
+
+                <form id="sleep-form" class="space-y-4">
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label for="bedtime" class="block text-xs font-medium text-slate-400 mb-1.5">Засыпание</label>
+                            <input id="bedtime" type="time" value="23:30" required
+                                class="w-full px-3.5 py-3 rounded-xl bg-night-900 border border-night-600/80 text-white text-base font-medium focus:outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20 transition tabular-nums">
+                        </div>
+                        <div>
+                            <label for="waketime" class="block text-xs font-medium text-slate-400 mb-1.5">Пробуждение</label>
+                            <input id="waketime" type="time" value="07:15" required
+                                class="w-full px-3.5 py-3 rounded-xl bg-night-900 border border-night-600/80 text-white text-base font-medium focus:outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20 transition tabular-nums">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label for="sleep-date" class="block text-xs font-medium text-slate-400 mb-1.5">Дата пробуждения <span class="text-slate-500">(необязательно)</span></label>
+                        <input id="sleep-date" type="date"
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-night-900 border border-night-600/80 text-slate-200 text-sm focus:outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20 transition">
+                    </div>
+
+                    <div>
+                        <label for="sleep-note" class="block text-xs font-medium text-slate-400 mb-1.5">Заметка <span class="text-slate-500">(как спалось?)</span></label>
+                        <input id="sleep-note" type="text" maxlength="80" placeholder="Например: проветрил комнату, уснул быстро"
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-night-900 border border-night-600/80 text-slate-200 placeholder-slate-500 text-sm focus:outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20 transition">
+                    </div>
+
+                    <button type="submit" class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-semibold text-sm shadow-lg shadow-indigo-900/40 transition-all cursor-pointer active:scale-[0.99]">
+                        Рассчитать сон
+                    </button>
+                </form>
+            </section>
+
+            <!-- Блок результата и шкалы -->
+            <section id="result-card" class="lg:col-span-7 bg-night-800/80 backdrop-blur-md border border-night-700/80 rounded-3xl p-5 sm:p-6 shadow-xl flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between gap-2 mb-4">
+                        <h2 class="text-base font-semibold text-white">Результат анализа</h2>
+                        <span id="status-badge" class="px-3 py-1 rounded-full text-xs font-semibold border transition-colors">
+                            Ожидание расчёта
+                        </span>
+                    </div>
+
+                    <!-- Цифры длительности -->
+                    <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-3">
+                        <div id="duration-main" class="text-4xl sm:text-5xl font-bold text-white tracking-tight tabular-nums">
+                            -- ч -- мин
+                        </div>
+                        <div id="duration-decimal" class="text-sm sm:text-base font-medium text-slate-400 tabular-nums">
+                            (-- ч)
+                        </div>
+                    </div>
+
+                    <!-- Дружелюбный комментарий -->
+                    <p id="status-comment" class="text-sm sm:text-base text-slate-300 leading-relaxed mb-6">
+                        Введите время засыпания и пробуждения или нажмите кнопку быстрого действия, чтобы узнать, удалось ли вам выспаться.
+                    </p>
+                </div>
+
+                <!-- Визуальная шкала сна (0 — 12 ч, норма 7 — 9 ч) -->
+                <div class="bg-night-900/90 border border-night-700/70 rounded-2xl p-4">
+                    <div class="flex justify-between text-[11px] font-medium text-slate-400 mb-2">
+                        <span>Недосып (&lt; 7 ч)</span>
+                        <span class="text-emerald-400">Норма (7–9 ч)</span>
+                        <span class="text-violet-400">Пересып (&gt; 9 ч)</span>
+                    </div>
+
+                    <!-- Дорожка шкалы -->
+                    <div class="relative h-4 w-full rounded-full overflow-hidden bg-night-700/80 flex">
+                        <!-- 0 - 6 ч (50% от 12) -->
+                        <div class="h-full bg-rose-500/25 border-r border-night-950/60" style="width: 50%;"></div>
+                        <!-- 6 - 7 ч (8.33%) -->
+                        <div class="h-full bg-amber-500/25 border-r border-night-950/60" style="width: 8.333%;"></div>
+                        <!-- 7 - 9 ч (16.67%) — зона нормы -->
+                        <div class="h-full bg-emerald-500/35 border-r border-night-950/60" style="width: 16.667%;"></div>
+                        <!-- 9 - 12 ч (25%) -->
+                        <div class="h-full bg-violet-500/30" style="width: 25%;"></div>
+
+                        <!-- Заполнение прогресса -->
+                        <div id="scale-fill" class="absolute top-0 left-0 h-full rounded-full transition-all duration-500 ease-out" style="width: 0%;"></div>
+                    </div>
+
+                    <!-- Метки часов -->
+                    <div class="relative h-5 mt-1.5 text-[10px] text-slate-500 tabular-nums select-none">
+                        <span class="absolute left-0">0ч</span>
+                        <span class="absolute left-1/4 -translate-x-1/2">3ч</span>
+                        <span class="absolute left-1/2 -translate-x-1/2">6ч</span>
+                        <span class="absolute text-emerald-400/90 font-semibold -translate-x-1/2" style="left: 58.333%;">7ч</span>
+                        <span class="absolute text-emerald-400/90 font-semibold -translate-x-1/2" style="left: 75%;">9ч</span>
+                        <span class="absolute right-0">12ч+</span>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- Статистика и история -->
+        <section class="bg-night-800/80 backdrop-blur-md border border-night-700/80 rounded-3xl p-5 sm:p-6 shadow-xl">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                <div>
+                    <h2 class="text-lg font-semibold text-white">История и статистика</h2>
+                    <p class="text-xs text-slate-400">Все записи хранятся локально в вашем браузере</p>
+                </div>
+                <button id="btn-clear-all" type="button" class="self-start sm:self-auto px-3.5 py-2 rounded-xl text-xs font-medium text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 transition cursor-pointer hidden">
+                    Очистить историю
+                </button>
+            </div>
+
+            <!-- Карточки статистики -->
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-6">
+                <div class="p-4 rounded-2xl bg-night-900/80 border border-night-700/70">
+                    <div class="text-xs text-slate-400 mb-1">Средняя длительность</div>
+                    <div id="stat-avg" class="text-xl font-bold text-white tabular-nums">—</div>
+                </div>
+                <div class="p-4 rounded-2xl bg-night-900/80 border border-night-700/70">
+                    <div class="text-xs text-slate-400 mb-1">Записано ночей</div>
+                    <div id="stat-count" class="text-xl font-bold text-white tabular-nums">0</div>
+                </div>
+                <div class="p-4 rounded-2xl bg-night-900/80 border border-night-700/70 col-span-2 sm:col-span-1">
+                    <div class="text-xs text-slate-400 mb-1">Здоровый сон (7–9 ч)</div>
+                    <div id="stat-healthy" class="text-xl font-bold text-emerald-400 tabular-nums">0%</div>
+                </div>
+            </div>
+
+            <!-- Список записей -->
+            <div id="history-list" class="space-y-3">
+                <!-- Записи подгружаются через JS -->
+            </div>
+
+            <!-- Пустое состояние -->
+            <div id="history-empty" class="text-center py-10 px-4 rounded-2xl border border-dashed border-night-600/70">
+                <p class="text-sm text-slate-400 mb-1">История пока пуста</p>
+                <p class="text-xs text-slate-500">Рассчитайте свою первую ночь, и она появится здесь.</p>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        // Ключи для localStorage
+        const STORAGE_KEY_HISTORY = 'sleep_tracker_history_v1';
+        const STORAGE_KEY_PENDING_BEDTIME = 'sleep_tracker_pending_bedtime_v1';
+
+        // Состояние приложения
+        let sleepHistory = [];
+
+        // Элементы DOM
+        const form = document.getElementById('sleep-form');
+        const bedtimeInput = document.getElementById('bedtime');
+        const waketimeInput = document.getElementById('waketime');
+        const dateInput = document.getElementById('sleep-date');
+        const noteInput = document.getElementById('sleep-note');
+        const liveClockEl = document.getElementById('live-clock');
+
+        const btnSleepNow = document.getElementById('btn-sleep-now');
+        const btnWakeNow = document.getElementById('btn-wake-now');
+        const btnClearAll = document.getElementById('btn-clear-all');
+
+        const durationMainEl = document.getElementById('duration-main');
+        const durationDecimalEl = document.getElementById('duration-decimal');
+        const statusBadgeEl = document.getElementById('status-badge');
+        const statusCommentEl = document.getElementById('status-comment');
+        const scaleFillEl = document.getElementById('scale-fill');
+
+        const statAvgEl = document.getElementById('stat-avg');
+        const statCountEl = document.getElementById('stat-count');
+        const statHealthyEl = document.getElementById('stat-healthy');
+        const historyListEl = document.getElementById('history-list');
+        const historyEmptyEl = document.getElementById('history-empty');
+
+        const confirmModal = document.getElementById('confirm-modal');
+        const cancelClearBtn = document.getElementById('cancel-clear-btn');
+        const confirmClearBtn = document.getElementById('confirm-clear-btn');
+        const toastContainer = document.getElementById('toast-container');
+
+        /**
+         * Показывает мягкое всплывающее уведомление (замена alert).
+         */
+        function showToast(message, type = 'info') {
+            const colors = {
+                info: 'bg-night-800 border-indigo-500/50 text-indigo-100',
+                success: 'bg-night-800 border-emerald-500/50 text-emerald-100',
+                warning: 'bg-night-800 border-amber-500/50 text-amber-100',
+            };
+            const el = document.createElement('div');
+            el.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-xl text-sm font-medium animate-fade-in ${colors[type] || colors.info}`;
+            el.textContent = message;
+            toastContainer.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                el.style.transition = 'opacity 0.3s ease';
+                setTimeout(() => el.remove(), 300);
+            }, 3000);
+        }
+
+        /**
+         * Форматирует объект Date в строку HH:MM.
+         */
+        function formatTimeHHMM(date) {
+            const h = String(date.getHours()).padStart(2, '0');
+            const m = String(date.getMinutes()).padStart(2, '0');
+            return `${h}:${m}`;
+        }
+
+        /**
+         * Возвращает сегодняшнюю дату в формате YYYY-MM-DD.
+         */
+        function getTodayISO() {
+            const d = new Date();
+            const year = d.getFullYear();
+            const month = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        /**
+         * Форматирует дату YYYY-MM-DD в читаемый вид на русском (например, "24 дек.").
+         */
+        function formatReadableDate(isoDate) {
+            if (!isoDate) return '';
+            const parts = isoDate.split('-');
+            if (parts.length !== 3) return isoDate;
+            const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+            return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' });
+        }
+
+        /**
+         * Обновляет живые часы в шапке.
+         */
+        function updateLiveClock() {
+            const now = new Date();
+            const dateStr = now.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+            liveClockEl.textContent = `${dateStr} • ${formatTimeHHMM(now)}`;
+        }
+
+        /**
+         * Вычисляет длительность сна в минутах с учётом перехода через полночь.
+         */
+        function calculateDurationMinutes(bedStr, wakeStr) {
+            const [bh, bm] = bedStr.split(':').map(Number);
+            const [wh, wm] = wakeStr.split(':').map(Number);
+            let startMin = bh * 60 + bm;
+            let endMin = wh * 60 + wm;
+
+            // Если время пробуждения меньше или равно времени засыпания — считаем переход через полночь
+            if (endMin <= startMin) {
+                endMin += 24 * 60;
+            }
+            return endMin - startMin;
+        }
+
+        /**
+         * Возвращает оценку здоровья сна по количеству минут.
+         */
+        function evaluateSleep(totalMinutes) {
+            const hours = totalMinutes / 60;
+
+            if (hours < 6) {
+                return {
+                    key: 'severe-deficit',
+                    label: 'Сильный недосып',
+                    comment: 'Маловато! Организм не успел как следует перезагрузиться. Постарайтесь сегодня не перегружать себя и лечь спать пораньше — вы это заслужили.',
+                    badgeClass: 'bg-rose-500/15 text-rose-300 border-rose-500/40',
+                    barColor: 'bg-gradient-to-r from-rose-600 to-rose-400',
+                    dotColor: 'bg-rose-400',
+                    textColor: 'text-rose-400'
+                };
+            }
+            if (hours < 7) {
+                return {
+                    key: 'mild-deficit',
+                    label: 'Лёгкий недосып',
+                    comment: 'Почти дотянули до нормы! Не критично для одной ночи, но если добавить хотя бы 30–60 минут сна, день пройдёт заметно бодрее и спокойнее.',
+                    badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
+                    barColor: 'bg-gradient-to-r from-amber-500 to-yellow-400',
+                    dotColor: 'bg-amber-400',
+                    textColor: 'text-amber-400'
+                };
+            }
+            if (hours <= 9) {
+                return {
+                    key: 'healthy',
+                    label: 'Здоровый сон',
+                    comment: 'Отличный результат! Вы попали ровно в золотую середину (7–9 часов). Мозг и тело получили полноценный отдых — хорошего вам дня!',
+                    badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
+                    barColor: 'bg-gradient-to-r from-emerald-500 to-teal-400',
+                    dotColor: 'bg-emerald-400',
+                    textColor: 'text-emerald-400'
+                };
+            }
+            return {
+                key: 'hypersomnia',
+                label: 'Гиперсомния (пересып)',
+                comment: 'Вы отлично отоспались — даже с запасом! Иногда такое нужно после тяжёлой недели, но если пересыпать регулярно, может появиться вялость.',
+                badgeClass: 'bg-violet-500/15 text-violet-300 border-violet-500/40',
+                barColor: 'bg-gradient-to-r from-indigo-500 to-violet-400',
+                dotColor: 'bg-violet-400',
+                textColor: 'text-violet-400'
+            };
+        }
+
+        /**
+         * Отображает результат на карточке анализа и анимирует шкалу.
+         */
+        function renderResult(totalMinutes, evaluation) {
+            const h = Math.floor(totalMinutes / 60);
+            const m = totalMinutes % 60;
+            const decimal = (totalMinutes / 60).toFixed(2).replace('.', ',');
+
+            durationMainEl.textContent = `${h} ч ${String(m).padStart(2, '0')} мин`;
+            durationDecimalEl.textContent = `(${decimal} ч)`;
+
+            statusBadgeEl.textContent = evaluation.label;
+            statusBadgeEl.className = `px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${evaluation.badgeClass}`;
+            statusCommentEl.textContent = evaluation.comment;
+
+            // Масштаб шкалы: от 0 до 12 часов = 0% до 100%
+            const pct = Math.min(100, Math.max(0, (totalMinutes / (12 * 60)) * 100));
+            scaleFillEl.className = `absolute top-0 left-0 h-full rounded-full transition-all duration-500 ease-out shadow-lg ${evaluation.barColor}`;
+            scaleFillEl.style.width = `${pct}%`;
+        }
+
+        /**
+         * Сохраняет историю в localStorage с обработкой ошибок.
+         */
+        function saveHistory() {
+            try {
+                localStorage.setItem(STORAGE_KEY_HISTORY, JSON.stringify(sleepHistory));
+            } catch (e) {
+                console.error('Ошибка сохранения в localStorage:', e);
+                showToast('Не удалось сохранить историю в браузере', 'warning');
+            }
+        }
+
+        /**
+         * Загружает историю из localStorage.
+         */
+        function loadHistory() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY_HISTORY);
+                if (raw) {
+                    sleepHistory = JSON.parse(raw);
+                    if (!Array.isArray(sleepHistory)) sleepHistory = [];
+                }
+            } catch (e) {
+                console.error('Ошибка чтения из localStorage:', e);
+                sleepHistory = [];
+            }
+        }
+
+        /**
+         * Обновляет статистику и список истории в DOM.
+         */
+        function renderHistory() {
+            const count = sleepHistory.length;
+            statCountEl.textContent = String(count);
+
+            if (count === 0) {
+                statAvgEl.textContent = '—';
+                statHealthyEl.textContent = '0%';
+                historyListEl.innerHTML = '';
+                historyEmptyEl.classList.remove('hidden');
+                btnClearAll.classList.add('hidden');
+                return;
+            }
+
+            historyEmptyEl.classList.add('hidden');
+            btnClearAll.classList.remove('hidden');
+
+            // Подсчёт среднего времени и доли здорового сна
+            let sumMinutes = 0;
+            let healthyCount = 0;
+            sleepHistory.forEach(item => {
+                sumMinutes += item.durationMinutes;
+                if (item.evaluationKey === 'healthy') healthyCount++;
+            });
+
+            const avgMin = Math.round(sumMinutes / count);
+            const avgH = Math.floor(avgMin / 60);
+            const avgM = avgMin % 60;
+            statAvgEl.textContent = `${avgH} ч ${String(avgM).padStart(2, '0')} мин`;
+            statHealthyEl.textContent = `${Math.round((healthyCount / count) * 100)}%`;
+
+            // Отрисовка карточек записей
+            historyListEl.innerHTML = '';
+            sleepHistory.forEach(item => {
+                const ev = evaluateSleep(item.durationMinutes);
+                const h = Math.floor(item.durationMinutes / 60);
+                const m = item.durationMinutes % 60;
+
+                const row = document.createElement('div');
+                row.className = 'flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-night-900/75 border border-night-700/70 hover:border-night-600 transition animate-fade-in';
+
+                const left = document.createElement('div');
+                left.className = 'flex items-start gap-3 min-w-0';
+
+                const dot = document.createElement('span');
+                dot.className = `mt-1.5 w-2.5 h-2.5 rounded-full shrink-0 ${ev.dotColor}`;
+
+                const info = document.createElement('div');
+                info.className = 'min-w-0';
+
+                const topLine = document.createElement('div');
+                topLine.className = 'flex flex-wrap items-center gap-x-2.5 gap-y-1';
+
+                const dur = document.createElement('span');
+                dur.className = 'text-sm font-bold text-white tabular-nums';
+                dur.textContent = `${h} ч ${String(m).padStart(2, '0')} мин`;
+
+                const range = document.createElement('span');
+                range.className = 'text-xs text-slate-400 tabular-nums';
+                range.textContent = `${item.bedtime} → ${item.waketime}`;
+
+                const statusSpan = document.createElement('span');
+                statusSpan.className = `text-xs font-medium ${ev.textColor}`;
+                statusSpan.textContent = ev.label;
+
+                topLine.append(dur, range, statusSpan);
+                info.appendChild(topLine);
+
+                // Дата и заметка
+                const metaLine = document.createElement('div');
+                metaLine.className = 'text-xs text-slate-500 mt-1 break-words';
+                const parts = [];
+                if (item.date) parts.push(formatReadableDate(item.date));
+                if (item.note) parts.push(item.note);
+                metaLine.textContent = parts.join(' • ') || 'Без заметки';
+                info.appendChild(metaLine);
+
+                left.append(dot, info);
+
+                // Кнопка удаления
+                const delBtn = document.createElement('button');
+                delBtn.type = 'button';
+                delBtn.title = 'Удалить запись';
+                delBtn.className = 'self-end sm:self-center p-2 rounded-xl text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer shrink-0';
+                delBtn.innerHTML = `
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                    </svg>
+                `;
+                delBtn.addEventListener('click', () => {
+                    sleepHistory = sleepHistory.filter(entry => entry.id !== item.id);
+                    saveHistory();
+                    renderHistory();
+                    showToast('Запись удалена', 'info');
+                });
+
+                row.append(left, delBtn);
+                historyListEl.appendChild(row);
+            });
+        }
+
+        /**
+         * Выполняет расчёт, обновляет экран и добавляет запись в историю.
+         */
+        function processSleepCalculation(saveToHistory = true) {
+            const bedtime = bedtimeInput.value;
+            const waketime = waketimeInput.value;
+            if (!bedtime || !waketime) {
+                showToast('Пожалуйста, укажите время засыпания и пробуждения', 'warning');
+                return;
+            }
+
+            const durationMinutes = calculateDurationMinutes(bedtime, waketime);
+            const evaluation = evaluateSleep(durationMinutes);
+
+            renderResult(durationMinutes, evaluation);
+
+            if (saveToHistory) {
+                const entry = {
+                    id: Date.now() + Math.random().toString(16).slice(2),
+                    bedtime,
+                    waketime,
+                    durationMinutes,
+                    evaluationKey: evaluation.key,
+                    date: dateInput.value || getTodayISO(),
+                    note: noteInput.value.trim(),
+                };
+                sleepHistory.unshift(entry);
+                saveHistory();
+                renderHistory();
+                noteInput.value = '';
+                showToast('Сон рассчитан и добавлен в историю', 'success');
+            }
+        }
+
+        // Обработчик отправки формы
+        form.addEventListener('submit', (e) => {
+            e.preventDefault();
+            processSleepCalculation(true);
+        });
+
+        // Кнопка "Я ложусь спать сейчас"
+        btnSleepNow.addEventListener('click', () => {
+            const nowStr = formatTimeHHMM(new Date());
+            bedtimeInput.value = nowStr;
+            try {
+                localStorage.setItem(STORAGE_KEY_PENDING_BEDTIME, nowStr);
+            } catch (e) {
+                console.error(e);
+            }
+            showToast(`Время засыпания зафиксировано: ${nowStr}. Спокойной ночи!`, 'info');
+        });
+
+        // Кнопка "Я проснулся сейчас"
+        btnWakeNow.addEventListener('click', () => {
+            const nowStr = formatTimeHHMM(new Date());
+            waketimeInput.value = nowStr;
+            dateInput.value = getTodayISO();
+
+            // Если ранее нажимали "Я ложусь спать сейчас", подставим сохранённое время
+            try {
+                const pendingBed = localStorage.getItem(STORAGE_KEY_PENDING_BEDTIME);
+                if (pendingBed) {
+                    bedtimeInput.value = pendingBed;
+                    localStorage.removeItem(STORAGE_KEY_PENDING_BEDTIME);
+                }
+            } catch (e) {
+                console.error(e);
+            }
+
+            processSleepCalculation(true);
+        });
+
+        // Открытие и закрытие модального окна очистки истории
+        btnClearAll.addEventListener('click', () => {
+            confirmModal.classList.remove('hidden');
+            confirmModal.classList.add('flex');
+        });
+        cancelClearBtn.addEventListener('click', () => {
+            confirmModal.classList.add('hidden');
+            confirmModal.classList.remove('flex');
+        });
+        confirmClearBtn.addEventListener('click', () => {
+            sleepHistory = [];
+            saveHistory();
+            renderHistory();
+            confirmModal.classList.add('hidden');
+            confirmModal.classList.remove('flex');
+            showToast('История полностью очищена', 'info');
+        });
+        confirmModal.addEventListener('click', (e) => {
+            if (e.target === confirmModal) {
+                confirmModal.classList.add('hidden');
+                confirmModal.classList.remove('flex');
+            }
+        });
+
+        // Инициализация при загрузке
+        window.addEventListener('DOMContentLoaded', () => {
+            dateInput.value = getTodayISO();
+            updateLiveClock();
+            setInterval(updateLiveClock, 15000);
+
+            loadHistory();
+            renderHistory();
+
+            // Показываем предварительный расчёт по значениям по умолчанию (без записи в историю)
+            const initialMin = calculateDurationMinutes(bedtimeInput.value, waketimeInput.value);
+            renderResult(initialMin, evaluateSleep(initialMin));
+        });
+    </script>
+</body>
+</html>
